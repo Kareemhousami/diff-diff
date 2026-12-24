@@ -2312,6 +2312,35 @@ class TestStackedDiDCovariateBalance:
         b = _cb_fit(df, balance="entropy", covariates=["x2"])
         assert abs(a.att - b.att) < 1e-8
 
+    @pytest.mark.parametrize("units", [1e-14, 1e-6, 1e4, 1e12])
+    def test_covariate_units_do_not_matter(self, units):
+        # Large units used to raise and small ones to stop before balancing (#1065).
+        df = _balance_panel(seed=6)
+        expected = _cb_fit(df, balance="entropy", covariates=["x"])
+        res = _cb_fit(df.assign(x=df["x"] * units), balance="entropy", covariates=["x"])
+        assert res.att == pytest.approx(expected.att, abs=1e-8)
+        assert res.se == pytest.approx(expected.se, rel=1e-6)
+        assert abs(res.att - _cb_fit(df, balance="none").att) > 1e-3  # balancing matters here
+        for cohort, d in res.balance_diagnostics.items():
+            # Imbalances are reported in the covariate's units.
+            pre = expected.balance_diagnostics[cohort]["max_imbalance_pre"]
+            assert d["max_imbalance_pre"] == pytest.approx(pre * units)
+            assert d["max_imbalance_post"] < 1e-7 * units
+
+    def test_infeasible_error_names_the_covariate_worst_in_standard_deviations(self):
+        df = _balance_panel(infeasible=True)
+        noise = np.random.default_rng(0).normal(size=df["unit"].max() + 1)
+        df["big"] = 1e9 * noise[df["unit"]]
+        df["x"] *= 1e-6
+        with pytest.raises(ValueError, match="worst covariate 'x'"):
+            _cb_fit(df, balance="entropy", covariates=["big", "x"])
+
+    def test_covariate_constant_among_the_controls_must_match(self):
+        df = _balance_panel(seed=6)
+        df["flag"] = df["first_treat"].between(1, 100).astype(float) * 1e-10
+        with pytest.raises(ValueError, match="worst covariate 'flag'"):
+            _cb_fit(df, balance="entropy", covariates=["x", "flag"])
+
     def test_balance_on_plain_fit(self):
         # balancing works on a plain fit; since M-024 the surface (and the
         # hc2_bm BM-DOF machinery) no longer branches on fit-time
