@@ -2341,6 +2341,31 @@ class TestStackedDiDCovariateBalance:
         with pytest.raises(ValueError, match="worst covariate 'flag'"):
             _cb_fit(df, balance="entropy", covariates=["x", "flag"])
 
+    @pytest.mark.parametrize(
+        "constant, values",
+        [
+            (0.0, [0.1, 0.2, -0.1, -0.2]),  # added up in this order, the sum is not zero
+            (0.0, [0.1, -0.1, 0.2, -0.2]),
+            (0.1, [1000.1, -999.9]),  # a mean far smaller than the values
+        ],
+    )
+    def test_covariate_constant_among_the_controls_that_matches_up_to_rounding(
+        self, constant, values
+    ):
+        # Every cohort has 20 units with consecutive labels.
+        df = _balance_panel(seed=6)
+        treated = df["first_treat"] > 0
+        cycled = np.resize(values, df["unit"].max() + 1)[df["unit"]]
+        df["flat"] = np.where(treated, cycled, constant)
+        kw = dict(balance="entropy", clean_control="never_treated")
+        res = _cb_fit(df, covariates=["flat"], **kw)
+        plain = _cb_fit(df, balance="none", clean_control="never_treated")
+        assert res.att == pytest.approx(plain.att, rel=1e-12)
+        assert res.se == pytest.approx(plain.se, rel=1e-12)
+        df.loc[df["unit"] == 1, "flat"] += 1e-9  # a real difference
+        with pytest.raises(ValueError, match="worst covariate 'flat'"):
+            _cb_fit(df, covariates=["flat"], **kw)
+
     def test_balance_on_plain_fit(self):
         # balancing works on a plain fit; since M-024 the surface (and the
         # hc2_bm BM-DOF machinery) no longer branches on fit-time

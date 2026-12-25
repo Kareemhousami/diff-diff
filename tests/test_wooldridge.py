@@ -5722,7 +5722,9 @@ class TestPoissonUnitsAndZeroCounts:
         )
         with warnings.catch_warnings():
             warnings.simplefilter("error")  # zeros lie on both sides, so no estimate runs away
-            res = self._fit(df.astype({"y": float}), xtvar=["x"])
+            res = WooldridgeDiD(method="poisson").fit(
+                df.astype({"y": float}), xtvar=["x"], **self.KW
+            )
         assert np.isfinite(res.att) and res.se > 0
 
     @pytest.mark.parametrize("survey", [False, True])

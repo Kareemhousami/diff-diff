@@ -19,6 +19,7 @@ Wing, C., Freedman, S. M., & Hollingsworth, A. (2024). Stacked
 
 import copy
 import dataclasses
+import math
 import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -2071,7 +2072,13 @@ class StackedDiD(BaseEstimator):
                     f"t={ref_time}. Balancing requires finite covariate values."
                 )
 
-            target = Xt.mean(axis=0)
+            # An exact sum, so that the order of the units does not matter. The mean is still
+            # only known up to the rounding of the values that enter it. Within that, a
+            # covariate that is constant among the controls matches it.
+            target = np.array([math.fsum(column) / len(Xt) for column in Xt.T])
+            rounding = 8 * np.finfo(np.float64).eps * np.abs(np.vstack([Xt, Xc])).max(axis=0)
+            matches = (np.ptp(Xc, axis=0) <= rounding) & (np.abs(Xc[0] - target) <= rounding)
+            target = np.where(matches, Xc[0], target)
             pre_imbalance = float(np.max(np.abs(Xc.mean(axis=0) - target)))
             try:
                 b_control, info = entropy_balance(Xc, target, tol=balance_tol)
