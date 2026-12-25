@@ -5527,6 +5527,8 @@ class TestRobustnessHelpers:
         for name in table.columns:
             _same(grid["columns"][name], table[name])
         assert all(type(value) is bool for value in grid["columns"]["size_controlled"])
+        assert ledger.entry_for(table) == entry
+        assert ledger.entry_for(table.copy()) is None
 
     def test_sensitivity_plot(self, cs_event_study):
         matplotlib = pytest.importorskip("matplotlib")
@@ -5737,6 +5739,14 @@ class UserEfficientDiD(dd.EfficientDiD):
     def fit(self, *args, **kwargs):
         UserEfficientDiD.calls += 1
         return super().fit(*args, **kwargs)
+
+
+def test_none_finds_no_entry(two_period):
+    """Nor does it once a recorded result is gone and its reference is dead."""
+    with FitLedger() as ledger:
+        dd.DifferenceInDifferences().fit(two_period, **DID)
+    gc.collect()
+    assert len(ledger) == 1 and ledger.entry_for(None) is None
 
 
 def test_a_long_grid_keeps_its_length():

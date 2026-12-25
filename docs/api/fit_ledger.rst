@@ -232,8 +232,9 @@ helpers, ``HonestDiD`` for ``sensitivity_plot``), and ``kind`` is
 ``ax`` passed to ``sensitivity_plot`` is left out. ``params`` is empty for the
 functions, for ``hausman_pretest`` (called on the class) and for ``decompose``
 (which does not use the estimator's settings). ``entry_for`` finds the entry from
-the results object the helper returned, and for ``run_all_placebo_tests`` from
-each one in the returned dict. A helper that library code calls
+the results object or table the helper returned, and for
+``run_all_placebo_tests`` from each result in the returned dict; a helper that
+returns a number, or ``sensitivity_plot``, gives nothing to look up. A helper that library code calls
 (``DiagnosticReport``, for example) is not recorded.
 
 ``LinearRegression.fit()`` is recorded too. It takes the rows themselves, not
@@ -343,7 +344,13 @@ Each entry holds:
   ``test_type``, ``placebo_effect``, ``original_effect``, ``se``, ``t_stat``,
   ``p_value``, ``conf_int_lower``, ``conf_int_upper``, ``is_significant``,
   ``error_type``). A placebo test that failed keeps only the type of its error,
-  since the message can quote values from the data.
+  since the message can quote values from the data. What ``se`` and the interval
+  mean depends on the test: for ``fake_timing`` and ``fake_group`` they are those
+  of the placebo fit; for ``permutation``, the standard deviation and percentiles
+  of the permuted estimates (the null distribution, not an interval for the
+  effect); for ``leave_one_out``, the spread of the estimates across the omitted
+  units, and an interval built from it, which measures sensitivity and not
+  sampling uncertainty.
 
 A fit that raises is recorded with ``status="error"``, and its exception is
 re-raised unchanged. A call that Python rejects before ``fit`` runs (a missing

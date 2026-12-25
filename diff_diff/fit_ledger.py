@@ -1357,7 +1357,8 @@ def _helper_result_record(value: Any) -> Optional[Dict[str, Any]]:
     if value is None or isinstance(value, (bool, np.bool_)) or _scalar(value):
         return {"fields": {"value": _to_json(value)}}
     if isinstance(value, pd.DataFrame):
-        columns = {str(name): value[name].tolist() for name in value.columns}
+        first = value.iloc[:_MAX_VALUES]
+        columns = {str(name): first[name].tolist() for name in first.columns}
         return {"grid": _grid(len(value), columns)}
     if isinstance(value, dict):
         if value and all(
@@ -1376,14 +1377,15 @@ def _helper_result_record(value: Any) -> Optional[Dict[str, Any]]:
     from diff_diff.honest_did import SensitivityResults
 
     if isinstance(value, SensitivityResults):
+        bounds, intervals = value.bounds[:_MAX_VALUES], value.robust_cis[:_MAX_VALUES]
         record["grid"] = _grid(
             len(value.M_values),
             {
-                "M": list(value.M_values),
-                "bound_lower": [bound[0] for bound in value.bounds],
-                "bound_upper": [bound[1] for bound in value.bounds],
-                "ci_lower": [interval[0] for interval in value.robust_cis],
-                "ci_upper": [interval[1] for interval in value.robust_cis],
+                "M": list(value.M_values[:_MAX_VALUES]),
+                "bound_lower": [bound[0] for bound in bounds],
+                "bound_upper": [bound[1] for bound in bounds],
+                "ci_lower": [interval[0] for interval in intervals],
+                "ci_upper": [interval[1] for interval in intervals],
             },
         )
     return record
@@ -1391,6 +1393,8 @@ def _helper_result_record(value: Any) -> Optional[Dict[str, Any]]:
 
 def _helper_links(value: Any) -> List[Any]:
     """The results objects in what a helper returned, for ``entry_for``."""
+    if isinstance(value, pd.DataFrame):
+        return [value]
     items = list(value.values()) if isinstance(value, dict) else [value]
     return [item for item in items if dataclasses.is_dataclass(item) and not isinstance(item, type)]
 
@@ -3849,6 +3853,8 @@ class FitLedger:
             pass
 
     def _seq_for(self, obj: Any) -> Optional[int]:
+        if obj is None:  # what a reference to a collected object gives
+            return None
         with self._lock:
             # Latest first: LinearRegression.fit returns the object it was
             # called on, so a refit links the same object to a new entry.
