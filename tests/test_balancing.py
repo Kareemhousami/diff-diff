@@ -142,3 +142,17 @@ class TestEntropyBalance:
         np.testing.assert_allclose(w @ (X[:, 0] - 1e12), 0.75, atol=1e-7)
         with pytest.raises(BalanceError):
             entropy_balance(X, [1e12 + 1.25])
+
+
+@pytest.mark.parametrize("magnitude", [[np.nan], [np.inf], [-1.0], [1.0, 1.0], 1.0])
+def test_malformed_target_magnitude_raises(magnitude):
+    with pytest.raises(ValueError, match="target_magnitude"):
+        entropy_balance(np.zeros((4, 1)), np.array([1.0]), target_magnitude=magnitude)
+
+
+def test_target_magnitude_only_widens_the_match_of_a_constant_column():
+    target = np.array([1e-14])
+    with pytest.raises(BalanceError):
+        entropy_balance(np.zeros((4, 1)), target)
+    weights, _ = entropy_balance(np.zeros((4, 1)), target, target_magnitude=np.array([1e2]))
+    np.testing.assert_allclose(weights, 0.25)

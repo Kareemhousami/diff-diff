@@ -105,7 +105,7 @@ def entropy_balance(
         residual below ``tol``, or a constant column differs from its target (the target is
         outside the control covariate hull, i.e. infeasible).
     ValueError
-        On malformed inputs (shape mismatch, non-finite, negative base weights).
+        On malformed inputs (shape mismatch, non-finite, negative base weights or magnitudes).
     """
     X = np.asarray(X, dtype=np.float64)
     if X.ndim != 2:
@@ -118,6 +118,9 @@ def entropy_balance(
         raise ValueError("X and target_means must be finite")
     if n == 0:
         raise ValueError("X has no control rows")
+    entered = np.zeros(k) if target_magnitude is None else np.asarray(target_magnitude, float)
+    if entered.shape != (k,) or not np.all(np.isfinite(entered)) or np.any(entered < 0):
+        raise ValueError("target_magnitude must hold one finite, nonnegative value per covariate")
 
     if base_weights is None:
         q = np.full(n, 1.0 / n)
@@ -140,10 +143,7 @@ def entropy_balance(
     unit = 8 * np.finfo(np.float64).eps
     magnitude = np.abs(X).max(axis=0, initial=0.0)
     constant = np.ptp(X, axis=0) <= unit * magnitude
-    magnitude = np.maximum(magnitude, np.abs(target))
-    if target_magnitude is not None:
-        magnitude = np.maximum(magnitude, target_magnitude)
-    rounding = unit * magnitude
+    rounding = unit * np.maximum(np.maximum(magnitude, np.abs(target)), entered)
     gap = np.abs(X - target).max(axis=0)
     mismatched = np.flatnonzero(constant & (gap > rounding))
     if mismatched.size:
