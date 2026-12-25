@@ -63,6 +63,7 @@ def entropy_balance(
     *,
     max_iter: int = 200,
     tol: float = 1e-8,
+    target_magnitude: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, Dict[str, Any]]:
     """Solve entropy balancing for control weights matching ``target_means``.
 
@@ -85,6 +86,9 @@ def entropy_balance(
         covariate's units. A column that is constant up to rounding has no standard
         deviation and no weights can move its mean, so its target must equal that constant
         up to rounding.
+    target_magnitude : np.ndarray, shape (k,), optional
+        Largest absolute value that entered each target mean. It sets how precisely the target
+        is known when it is compared with a constant column, and has no effect on the others.
 
     Returns
     -------
@@ -132,9 +136,14 @@ def entropy_balance(
         return w @ (X - target)
 
     # Columns that are constant up to rounding are settled first: no weights move their mean.
-    magnitude = np.maximum(np.abs(X).max(axis=0, initial=0.0), np.abs(target))
-    rounding = 8 * np.finfo(np.float64).eps * magnitude
-    constant = np.ptp(X, axis=0) <= rounding
+    # Whether a column is constant depends on the column alone.
+    unit = 8 * np.finfo(np.float64).eps
+    magnitude = np.abs(X).max(axis=0, initial=0.0)
+    constant = np.ptp(X, axis=0) <= unit * magnitude
+    magnitude = np.maximum(magnitude, np.abs(target))
+    if target_magnitude is not None:
+        magnitude = np.maximum(magnitude, target_magnitude)
+    rounding = unit * magnitude
     gap = np.abs(X - target).max(axis=0)
     mismatched = np.flatnonzero(constant & (gap > rounding))
     if mismatched.size:

@@ -2072,16 +2072,13 @@ class StackedDiD(BaseEstimator):
                     f"t={ref_time}. Balancing requires finite covariate values."
                 )
 
-            # An exact sum, so that the order of the units does not matter. The mean is still
-            # only known up to the rounding of the values that enter it. Within that, a
-            # covariate that is constant among the controls matches it.
+            # An exact sum, so that the order of the units does not matter.
             target = np.array([math.fsum(column) / len(Xt) for column in Xt.T])
-            rounding = 8 * np.finfo(np.float64).eps * np.abs(np.vstack([Xt, Xc])).max(axis=0)
-            matches = (np.ptp(Xc, axis=0) <= rounding) & (np.abs(Xc[0] - target) <= rounding)
-            target = np.where(matches, Xc[0], target)
             pre_imbalance = float(np.max(np.abs(Xc.mean(axis=0) - target)))
             try:
-                b_control, info = entropy_balance(Xc, target, tol=balance_tol)
+                b_control, info = entropy_balance(
+                    Xc, target, tol=balance_tol, target_magnitude=np.abs(Xt).max(axis=0)
+                )
             except BalanceError as exc:
                 worst = covariates[exc.worst_index]
                 raise ValueError(

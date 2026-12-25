@@ -2366,6 +2366,32 @@ class TestStackedDiDCovariateBalance:
         with pytest.raises(ValueError, match="worst covariate 'flat'"):
             _cb_fit(df, covariates=["flat"], **kw)
 
+    @pytest.mark.parametrize("spread", [5e-16, 1e-13, 1e-3])
+    def test_controls_that_vary_far_less_than_the_treated_are_balanced(self, spread):
+        # Treated x is -1 or 1, control x is -spread or spread; all means are zero, so the
+        # control weights are uniform. The outcome of a control moves by -1 or 1 with its x.
+        noise = 0.05 * np.random.default_rng(0).normal(size=(80, 3))
+        rows = []
+        for unit in range(80):
+            sign, treated = (-1.0 if unit % 40 < 20 else 1.0), unit < 40
+            for t in (1, 2, 3):
+                change = (2.0 if treated else sign) * (t > 1)
+                x = sign * (1.0 if treated else spread)
+                rows.append((unit, t, 2 * treated, x, change + noise[unit, t - 1]))
+        df = pd.DataFrame(rows, columns=["unit", "time", "first_treat", "x", "y"])
+
+        def fit(data, balance, **covariates):
+            return StackedDiD(kappa_pre=1, kappa_post=1, balance=balance).fit(
+                data, "y", "unit", "time", "first_treat", **covariates
+            )
+
+        plain = fit(df, "none")
+        for data in (df, df.iloc[::-1]):
+            res = fit(data, "entropy", covariates=["x"])
+            assert res.att == pytest.approx(plain.att, abs=1e-6)
+            assert res.se == pytest.approx(plain.se, rel=1e-5)
+        assert plain.att == pytest.approx(2.0, abs=0.05)
+
     def test_balance_on_plain_fit(self):
         # balancing works on a plain fit; since M-024 the surface (and the
         # hc2_bm BM-DOF machinery) no longer branches on fit-time
