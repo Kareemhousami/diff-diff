@@ -344,7 +344,9 @@ Each entry holds:
   ``test_type``, ``placebo_effect``, ``original_effect``, ``se``, ``t_stat``,
   ``p_value``, ``conf_int_lower``, ``conf_int_upper``, ``is_significant``,
   ``error_type``). A placebo test that failed keeps only the type of its error,
-  since the message can quote values from the data. What ``se`` and the interval
+  since the message can quote values from the data. The units a fake-group test
+  used (``fake_group``) are not in the result; the ``fake_treated_units`` or
+  ``fake_treatment_group`` argument is recorded like any other. What ``se`` and the interval
   mean depends on the test: for ``fake_timing`` and ``fake_group`` they are those
   of the placebo fit; for ``permutation``, the standard deviation and percentiles
   of the permuted estimates (the null distribution, not an interval for the

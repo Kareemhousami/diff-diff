@@ -5369,6 +5369,27 @@ class TestRobustnessHelpers:
         assert entry["arguments"]["alpha"] == 0.05
         _check_placebo_fields(entry, result)
 
+    def test_fake_group_units_are_not_in_the_result(self, two_period):
+        """The result names the units it used; a long selector is a digest, so
+        the result record must not spell out the few that were in the data."""
+        data = two_period.assign(unit=two_period["unit"] + 880000)
+        used = data.loc[data["treated"] == 0, "unit"].unique()[:2].tolist()
+        with _quiet(), FitLedger() as ledger:
+            result = dd.placebo_group_test(
+                data,
+                outcome="outcome",
+                time="period",
+                unit="unit",
+                fake_treated_units=used + list(range(1, 200)),
+                post_periods=[2, 3],
+                treatment="treated",
+            )
+        assert result.fake_group == used
+        entry = _only_entry(ledger, "placebo_group_test", "DifferenceInDifferences")
+        assert entry["arguments"]["fake_treated_units"]["long"]["length"] == 201
+        assert "fake_group" not in entry["result"]["fields"]
+        assert not any(str(unit) in ledger.to_json() for unit in used)
+
     def test_permutation_test(self, two_period):
         with _quiet(), FitLedger() as ledger:
             result = dd.permutation_test(

@@ -50,6 +50,7 @@ import dataclasses
 import functools
 import hashlib
 import inspect
+import itertools
 import json
 import math
 import os
@@ -1133,6 +1134,10 @@ def _headline_fields(result: Any) -> Optional[Dict[str, Any]]:
         return None
     fields: Dict[str, Any] = {}
     for field in dataclasses.fields(result):
+        if field.name == "fake_group":
+            # Unit labels of a placebo test: the argument that chose them is
+            # recorded, as a digest when it is long.
+            continue
         value = getattr(result, field.name, None)
         if field.name == "target_label" and str(value).startswith("Custom l_vec"):
             fields[field.name] = "Custom l_vec"  # HonestDiD spells out the weights
@@ -1336,7 +1341,7 @@ def _placebo_grid(tests: Dict[Any, Any]) -> Dict[str, Any]:
             *("conf_int_lower", "conf_int_upper", "is_significant", "error_type"),
         )
     }
-    for key, test in tests.items():
+    for key, test in itertools.islice(tests.items(), _MAX_VALUES):
         failed = isinstance(test, dict)
         row: Dict[str, Any] = {name: math.nan if failed else getattr(test, name) for name in names}
         row["key"] = key
