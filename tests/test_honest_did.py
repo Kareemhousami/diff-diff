@@ -17,6 +17,7 @@ from legacy_surface import legacy_standin
 
 from diff_diff import TwoWayFixedEffects
 from diff_diff.honest_did import (
+    _WARN_COMBINED_FALLBACK,
     DeltaRM,
     DeltaSD,
     DeltaSDRM,
@@ -28,6 +29,7 @@ from diff_diff.honest_did import (
     _construct_constraints_rm_component,
     _construct_constraints_sd,
     _extract_event_study_params,
+    _silenced,
     compute_honest_did,
 )
 
@@ -399,6 +401,15 @@ class TestHonestDiD:
         fallback = [str(w.message) for w in caught if "do not overlap" in str(w.message)]
         assert len(fallback) == n_fallback
         assert all(m.startswith("HonestDiD method='combined' at M=0.25:") for m in fallback)
+        assert sum("no coverage guarantee" in str(w.message) for w in caught) == 1
+
+    def test_combined_breakdown_value_warns_once_about_coverage(self):
+        rows = {0: (-1.0, 0.1, -10.0, 0.0, (-1.2, -0.8)), 2: (0.5, 0.1, 5.0, 0.0, (0.3, 0.7))}
+        es = calendar_surface(rows, reference=1, post_periods=[2], vcov=np.diag([0.01, 0.01]))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            HonestDiD(method="combined").breakdown_value(es)
+        assert ["no coverage guarantee" in str(w.message) for w in caught] == [True]
 
     def test_combined_fallback_warning_returns_after_internal_fits(self):
         """The quiet internal fits leave later fits of the same instance warning."""
@@ -420,7 +431,7 @@ class TestHonestDiD:
         entered, release, seen = threading.Event(), threading.Event(), []
 
         def search():
-            with honest._quiet_combined_fallback():
+            with _silenced(_WARN_COMBINED_FALLBACK):
                 entered.set()
                 release.wait(5)
 

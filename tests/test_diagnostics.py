@@ -7,7 +7,9 @@ Tests the placebo test functions for validating DiD assumptions.
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
+from diff_diff import DifferenceInDifferences
 from diff_diff.diagnostics import (
     PlaceboTestResults,
     leave_one_out_test,
@@ -732,6 +734,151 @@ class TestRunAllPlaceboTests:
         assert set(results) == {"fake_timing_1", "permutation", "leave_one_out"}
         for key, value in results.items():
             assert isinstance(value, PlaceboTestResults), (key, value)
+
+
+class TestIntervalLevel:
+    """The interval, the verdict and the printed level all follow ``alpha``."""
+
+    ALPHAS = [0.01, 0.05, 0.10]
+
+    @staticmethod
+    def _did(data, treatment, post, alpha):
+        return DifferenceInDifferences(alpha=alpha).fit(
+            data, outcome="outcome", treatment=treatment, post=post
+        )
+
+    @pytest.mark.parametrize("alpha", ALPHAS)
+    def test_fake_timing(self, simple_panel_data, alpha):
+        args = dict(outcome="outcome", treatment="treated", time="period", alpha=alpha)
+        args.update(fake_treatment_period=1, post_periods=[2, 3])
+        pre = simple_panel_data[simple_panel_data["period"] < 2].copy()
+        pre["fake"] = (pre["period"] >= 1).astype(int)
+        expected = self._did(pre, "treated", "fake", alpha)
+        suite = run_all_placebo_tests(
+            simple_panel_data,
+            outcome="outcome",
+            treatment="treated",
+            time="period",
+            unit="unit",
+            pre_periods=[0, 1],
+            post_periods=[2, 3],
+            n_permutations=5,
+            alpha=alpha,
+            seed=1,
+        )
+        for result in (
+            placebo_timing_test(simple_panel_data, **args),
+            run_placebo_test(simple_panel_data, test_type="fake_timing", **args),
+            suite["fake_timing_1"],
+        ):
+            assert result.conf_int == expected.conf_int
+            assert result.p_value == expected.p_value
+            assert result.is_significant == (expected.p_value < alpha)
+
+    @pytest.mark.parametrize("alpha", ALPHAS)
+    def test_fake_group(self, simple_panel_data, alpha):
+        controls = simple_panel_data[simple_panel_data["treated"] == 0].copy()
+        fake_units = sorted(controls["unit"].unique())[:5]
+        controls["fake"] = controls["unit"].isin(fake_units).astype(int)
+        controls["after"] = (controls["period"] >= 2).astype(int)
+        expected = self._did(controls, "fake", "after", alpha)
+        args = dict(outcome="outcome", treatment="treated", time="period", unit="unit")
+        args.update(post_periods=[2, 3], alpha=alpha)
+        for result in (
+            placebo_group_test(simple_panel_data, fake_treated_units=fake_units, **args),
+            run_placebo_test(
+                simple_panel_data, test_type="fake_group", fake_treatment_group=fake_units, **args
+            ),
+        ):
+            assert result.conf_int == expected.conf_int
+            assert result.p_value == expected.p_value
+
+    @pytest.mark.parametrize("alpha", ALPHAS)
+    def test_permutation_and_leave_one_out(self, simple_panel_data, alpha):
+        args = dict(outcome="outcome", treatment="treated", time="period", unit="unit")
+        args.update(post_periods=[2, 3], alpha=alpha)
+        perm = run_placebo_test(
+            simple_panel_data, test_type="permutation", n_permutations=40, seed=1, **args
+        )
+        draws = perm.permutation_distribution
+        assert perm.conf_int == pytest.approx(np.quantile(draws, [alpha / 2, 1 - alpha / 2]))
+        loo = run_placebo_test(simple_panel_data, test_type="leave_one_out", **args)
+        effects = np.array(list(loo.leave_one_out_effects.values()))
+        half = stats.t.ppf(1 - alpha / 2, len(effects) - 1) * effects.std(ddof=1)
+        assert loo.conf_int == pytest.approx((effects.mean() - half, effects.mean() + half))
+
+    @pytest.mark.parametrize("alpha", [0.05, 0.10])
+    def test_wild_bootstrap_interval_agrees_with_its_p_value(self, simple_panel_data, alpha):
+        data = simple_panel_data.assign(state=simple_panel_data["unit"] % 6)
+        result = placebo_timing_test(
+            data,
+            outcome="outcome",
+            treatment="treated",
+            time="period",
+            fake_treatment_period=1,
+            post_periods=[2, 3],
+            alpha=alpha,
+            inference="wild_bootstrap",
+            cluster="state",
+            n_bootstrap=199,
+            seed=1,
+        )
+        lower, upper = result.conf_int
+        assert np.isfinite([lower, upper]).all()
+        assert (result.p_value < alpha) == (lower > 0 or upper < 0)
+
+    @pytest.mark.parametrize("kind", ["fake_timing", "fake_group", "leave_one_out"])
+    def test_undefined_inference_gets_no_verdict(self, simple_panel_data, kind):
+        data = simple_panel_data.assign(outcome=0.0)
+        controls = sorted(data.loc[data["treated"] == 0, "unit"].unique())
+        result = run_placebo_test(
+            data,
+            outcome="outcome",
+            treatment="treated",
+            time="period",
+            unit="unit",
+            test_type=kind,
+            fake_treatment_period=1,
+            fake_treatment_group=controls[:3],
+            post_periods=[2, 3],
+            alpha=0.10,
+        )
+        assert np.isnan(result.p_value)
+        summary = result.summary()
+        assert "Inference is undefined" in summary
+        assert "p >=" not in summary and "consistent with" not in summary
+
+    def test_degenerate_permutation_keeps_its_verdict(self, simple_panel_data):
+        result = run_placebo_test(
+            simple_panel_data.assign(outcome=0.0),
+            outcome="outcome",
+            treatment="treated",
+            time="period",
+            unit="unit",
+            test_type="permutation",
+            post_periods=[2, 3],
+            n_permutations=10,
+            seed=1,
+            alpha=0.10,
+        )
+        assert result.p_value == 1.0
+        assert "(p >= 0.1)" in result.summary()
+
+    @pytest.mark.parametrize("alpha", ALPHAS)
+    def test_summary_names_the_level(self, alpha):
+        for p_value, text in ((alpha / 2, f"(p < {alpha:g})"), (0.5, f"(p >= {alpha:g})")):
+            summary = PlaceboTestResults(
+                test_type="fake_timing",
+                placebo_effect=1.0,
+                se=0.5,
+                t_stat=2.0,
+                p_value=p_value,
+                conf_int=(0.0, 2.0),
+                n_obs=10,
+                is_significant=p_value < alpha,
+                alpha=alpha,
+            ).summary()
+            assert text in summary
 
 
 # =============================================================================

@@ -46,7 +46,7 @@ class PlaceboTestResults(Diagnostic):
     n_obs : int
         Number of observations used in the test.
     is_significant : bool
-        Whether the placebo effect is significant at alpha=0.05.
+        Whether the placebo effect is significant at ``alpha``.
     original_effect : float, optional
         Original ATT estimate for comparison.
     original_se : float, optional
@@ -149,11 +149,14 @@ class PlaceboTestResults(Diagnostic):
             ]
         )
 
-        if self.is_significant:
-            lines.append("WARNING: Significant placebo effect detected (p < 0.05).")
+        if not np.isfinite(self.p_value):
+            lines.append("Inference is undefined: the p-value is not a finite number.")
+            lines.append("This test gives no evidence for or against parallel trends.")
+        elif self.is_significant:
+            lines.append(f"WARNING: Significant placebo effect detected (p < {self.alpha:g}).")
             lines.append("This suggests potential violations of the parallel trends assumption.")
         else:
-            lines.append("No significant placebo effect detected (p >= 0.05).")
+            lines.append(f"No significant placebo effect detected (p >= {self.alpha:g}).")
             lines.append("This is consistent with the parallel trends assumption.")
 
         lines.append("=" * 65)
@@ -492,7 +495,7 @@ def placebo_timing_test(
     pre_data[fake_post] = (pre_data[time] >= fake_treatment_period).astype(int)
 
     # Fit DiD on pre-treatment data with fake post
-    did = DifferenceInDifferences(**estimator_kwargs)
+    did = DifferenceInDifferences(alpha=alpha, **estimator_kwargs)
     results = did.fit(pre_data, outcome=outcome, treatment=treatment, post=fake_post)
 
     # Also fit on full data for comparison
@@ -629,7 +632,7 @@ def placebo_group_test(
         raise ValueError("No control (non-fake-treated) units remain for the placebo comparison.")
 
     # Fit DiD
-    did = DifferenceInDifferences(**estimator_kwargs)
+    did = DifferenceInDifferences(alpha=alpha, **estimator_kwargs)
     results = did.fit(fake_data, outcome=outcome, treatment=fake_treated, post=post_col)
 
     # Record the fake-treated units actually used (after any never-treated

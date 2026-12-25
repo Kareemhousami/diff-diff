@@ -7323,7 +7323,8 @@ CRITICAL: δ_pre = β_pre pins pre-treatment violations to observed coefficients
 *Edge cases:*
 - M=0 for Δ^SD: linear extrapolation, point identification, FLCI near-optimal
 - M̄=0 for Δ^RM: post-treatment first differences = 0, point identification
-- Breakdown point: smallest M where CI includes zero
+- Breakdown point: smallest M where the CI loses the significance or sign it has at M = 0
+  - **Note (breakdown search):** `breakdown_value` and `sensitivity_analysis` share one search. The `M = 0` interval decides first: when it includes zero, or is undefined, the breakdown value is `0.0`, also when the grid omits 0 and its points exclude zero. Otherwise the search steps up from `M = 0` by a constant factor and bisects the first step at which the interval loses the significance or sign it has at `M = 0`; summaries and reports use that phrase for Δ^SD and `"combined"`. For Δ^SD, whose `M` is in the outcome's units, the first step is 0.05 times the width of the `M = 0` interval (per unit of `sum(|l_vec|)`) and the factor is 1.5. For Δ^RM and `"combined"` they are 0.05 and 4. A Δ^SD interval is not nested in `M`: the optimal weights change with `M`, its center moves, and significance can be lost, regained (also with the other sign) and lost again. A loss that is regained within one step, with the same sign, can be missed, so the value is not a guarantee for every smaller `M`. A `"combined"` interval can jump to the other side of zero at the `M` where its non-overlap fallback ends (#1055), which counts as a loss although neither interval includes zero. `breakdown_value` ends after 150 steps (Δ^SD) or 25 (`M` of about 5.6e13) and then returns `None` with a UserWarning that names the largest `M` searched; that includes an interval that does not widen with `M` (Δ^RM with every estimated pre-treatment change exactly zero). `sensitivity_analysis` ends at the largest `M` in its grid, so `breakdown_M=None` means "not reached by the largest grid value", not "always significant". Its `M = 0` fit decides the result, so the Δ^SD small-sample warning for that interval is issued also when the grid omits 0.
 - Negative M: not valid (constraints become infeasible)
 - **Note:** Δ^SD **empty estimated identified set** (the observed pre-trend's curvature exceeds M, so the `δ_pre = β_pre`-pinned identified-set LP is infeasible → `lb`/`ub` = NaN) does **not** suppress the FLCI. The optimal FLCI is an affine estimator whose worst-case bias is taken over `δ ∈ Δ^SD(M)` treating β as random, so it is well-defined given (Σ, M) regardless of whether the realized `β_pre` lies in Δ; R's `HonestDiD::createSensitivityResults` returns it in exactly this case. `_compute_smoothness_bounds` therefore returns the finite FLCI with `lb`/`ub` = NaN (empty id-set), matching R (prior behavior NaN-propagated the whole result, silently yielding no inference on high-curvature pre-trends). The naive fallback FLCI (diagonal Σ only) still requires finite id-set bounds and returns NaN CI when infeasible. Guarded by `test_infeasible_smoothness_fit_returns_flci_with_empty_idset`.
 - **Note (Δ^SD FLCI optimizer — R-faithful nested algorithm; B2b resolved):** The optimal
@@ -7350,7 +7351,11 @@ CRITICAL: δ_pre = β_pre pins pre-treatment violations to observed coefficients
   structure removes that drift (SE-audit B2b). A derivative-based outer solve is not viable: the
   min-bias inner solutions are degenerate (most `cumsum(w)` components sit at the abs-value
   kink), so the SD-constraint multiplier is not recoverable from `sign(Lw)`, and the width
-  surface is near-flat at the optimum.
+  surface is near-flat at the optimum. The solver's tolerances are absolute, so when the
+  estimator SD at the minimum-bias weights is above 1 the problem is solved in units where it is
+  at most 1 (`M` and `h` divided by a power of two, the covariance terms by its square) and scaled
+  back. Small units are not
+  rescaled: intervals agree across scales down to SDs of about 1e-9 and are unreliable near 1e-12.
 - **Deviation from R:** diff-diff uses an **analytical** folded-normal critical value
   (`_cv_alpha`, `scipy.stats`) in place of R's Monte-Carlo `.qfoldednormal` (10⁶ draws, seed 0)
   — strictly more accurate (noise-free). Against **override-R** (R with the MC quantile replaced

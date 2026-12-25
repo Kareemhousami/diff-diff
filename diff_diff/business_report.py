@@ -63,7 +63,9 @@ from diff_diff._reporting_helpers import (
 from diff_diff.diagnostic_report import (
     DiagnosticReport,
     DiagnosticReportResults,
+    _grid_end_clause,
     _small_group_caution,
+    _untiered_breakdown_sentence,
 )
 from diff_diff.results_base import Diagnostic, _coverage_level, _coverage_pct
 
@@ -2012,7 +2014,17 @@ def _build_caveats(
         sens = dr_schema.get("sensitivity") or {}
         if sens.get("status") == "ran":
             bkd = sens.get("breakdown_M")
-            if isinstance(bkd, (int, float)) and bkd < 0.5:
+            untiered = _untiered_breakdown_sentence(sens) if bkd is not None else None
+            if untiered is not None:
+                if bkd == 0:
+                    caveats.append(
+                        {
+                            "severity": "warning",
+                            "topic": "sensitivity_fragility",
+                            "message": f"HonestDiD: {untiered} Treat the headline as tentative.",
+                        }
+                    )
+            elif isinstance(bkd, (int, float)) and bkd < 0.5:
                 caveats.append(
                     {
                         "severity": "warning",
@@ -2663,21 +2675,23 @@ def _render_summary(schema: Dict[str, Any]) -> str:
                         f"HonestDiD (single point checked): at M = {m_val:.2g}, "
                         f"the robust confidence interval excludes zero. This is "
                         f"a point check, not a breakdown analysis — run "
-                        f"HonestDiD.sensitivity() across a grid of M values "
+                        f"HonestDiD.sensitivity_analysis() across a grid of M values "
                         f"for a full robustness claim."
                     )
                 else:
                     sentences.append(
                         f"HonestDiD (single point checked): at M = {m_val:.2g}, "
                         f"the robust confidence interval includes zero. Run "
-                        f"HonestDiD.sensitivity() across a grid to find the "
+                        f"HonestDiD.sensitivity_analysis() across a grid to find the "
                         f"breakdown value."
                     )
         elif bkd is None:
             sentences.append(
                 "HonestDiD: the result remains significant across the "
-                "full grid — robust to plausible parallel-trends violations."
+                f"full grid{_grid_end_clause(sens)}; the breakdown value was not reached."
             )
+        elif _untiered_breakdown_sentence(sens) is not None:
+            sentences.append(f"HonestDiD: {_untiered_breakdown_sentence(sens)}")
         elif isinstance(bkd, (int, float)) and bkd >= 1.0:
             sentences.append(
                 f"HonestDiD: the result remains significant under "
@@ -3012,7 +3026,7 @@ def _render_full_report(schema: Dict[str, Any]) -> str:
 
     # Sensitivity. A single-M HonestDiDResults passthrough has
     # breakdown_M=None by construction because only one M was evaluated;
-    # the "robust across full grid" phrasing is reserved for genuine
+    # the "not reached on the full grid" phrasing is reserved for genuine
     # grid-over-M SensitivityResults.
     lines.append("## Sensitivity (HonestDiD)")
     lines.append("")
@@ -3032,7 +3046,7 @@ def _render_full_report(schema: Dict[str, Any]) -> str:
                     f"{'excludes zero' if robust else 'includes zero'}"
                 )
                 lines.append(
-                    "- Run `HonestDiD.sensitivity()` across a grid of M "
+                    "- Run `HonestDiD.sensitivity_analysis()` across a grid of M "
                     "values to find the breakdown value."
                 )
             else:
@@ -3040,7 +3054,7 @@ def _render_full_report(schema: Dict[str, Any]) -> str:
         elif isinstance(bkd, (int, float)):
             lines.append(f"- Breakdown M: {bkd:.3g}")
         else:
-            lines.append("- Breakdown M: robust across full grid (no breakdown)")
+            lines.append(f"- Breakdown M: not reached on the full grid{_grid_end_clause(sens)}")
         lines.append(f"- Conclusion: `{concl}`")
     else:
         lines.append(f"- Sensitivity not computed: {sens.get('reason', 'unavailable')}")
